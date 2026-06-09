@@ -13,7 +13,24 @@ def get_routes():
     user_id = request.args.get('user_id')
 
     if status:
+        current_user_id = None
+        try:
+            from flask_jwt_extended import verify_jwt_in_request
+            verify_jwt_in_request(optional=True)
+            current_user_id = int(get_jwt_identity())
+        except Exception:
+            pass
+
+        if status != 'approved':
+            if not current_user_id:
+                return jsonify(routes=[])
+            current_user = User.query.get(current_user_id)
+            if not current_user or (current_user.role != 'admin' and int(user_id or 0) != current_user_id):
+                return jsonify(routes=[])
         query = query.filter_by(status=status)
+    else:
+        query = query.filter_by(status='approved')
+
     if user_id:
         query = query.filter_by(user_id=user_id)
 
@@ -26,6 +43,22 @@ def get_route(route_id):
     route = Route.query.get(route_id)
     if not route:
         return jsonify(msg='Route not found'), 404
+
+    if route.status != 'approved':
+        current_user_id = None
+        try:
+            from flask_jwt_extended import verify_jwt_in_request
+            verify_jwt_in_request(optional=True)
+            current_user_id = int(get_jwt_identity())
+        except Exception:
+            pass
+
+        if not current_user_id:
+            return jsonify(msg='Route not found'), 404
+        current_user = User.query.get(current_user_id)
+        if not current_user or (current_user.role != 'admin' and route.user_id != current_user_id):
+            return jsonify(msg='Route not found'), 404
+
     return jsonify(route=route.to_dict(include_items=True))
 
 
@@ -74,7 +107,7 @@ def update_route(route_id):
         return jsonify(msg='Permission denied'), 403
 
     data = request.get_json()
-    for field in ['title', 'description', 'cover_image', 'duration', 'budget', 'status']:
+    for field in ['title', 'description', 'cover_image', 'duration', 'budget']:
         if field in data:
             setattr(route, field, data[field])
 
@@ -121,6 +154,8 @@ def toggle_favorite(route_id):
     route = Route.query.get(route_id)
     if not route:
         return jsonify(msg='Route not found'), 404
+    if route.status != 'approved':
+        return jsonify(msg='Cannot favorite unapproved route'), 403
 
     existing = Favorite.query.filter_by(user_id=user_id, route_id=route_id).first()
     if existing:
@@ -151,6 +186,8 @@ def share_route(route_id):
         return jsonify(msg='Route not found'), 404
     if route.user_id != user_id:
         return jsonify(msg='Permission denied'), 403
+    if route.status != 'approved':
+        return jsonify(msg='Cannot share unapproved route'), 403
 
     if not route.share_code:
         route.share_code = uuid.uuid4().hex[:12]
@@ -163,5 +200,7 @@ def share_route(route_id):
 def get_shared_route(code):
     route = Route.query.filter_by(share_code=code).first()
     if not route:
+        return jsonify(msg='Shared route not found'), 404
+    if route.status != 'approved':
         return jsonify(msg='Shared route not found'), 404
     return jsonify(route=route.to_dict(include_items=True))

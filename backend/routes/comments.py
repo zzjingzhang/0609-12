@@ -11,6 +11,20 @@ def get_comments(route_id):
     if not route:
         return jsonify(msg='Route not found'), 404
 
+    if route.status != 'approved':
+        current_user_id = None
+        try:
+            from flask_jwt_extended import verify_jwt_in_request
+            verify_jwt_in_request(optional=True)
+            current_user_id = int(get_jwt_identity())
+        except Exception:
+            pass
+        if not current_user_id:
+            return jsonify(msg='Route not found'), 404
+        current_user = User.query.get(current_user_id)
+        if not current_user or (current_user.role != 'admin' and route.user_id != current_user_id):
+            return jsonify(msg='Route not found'), 404
+
     comments = Comment.query.filter_by(route_id=route_id).order_by(Comment.created_at.desc()).all()
     return jsonify(comments=[c.to_dict() for c in comments])
 
@@ -22,6 +36,8 @@ def create_comment(route_id):
     route = Route.query.get(route_id)
     if not route:
         return jsonify(msg='Route not found'), 404
+    if route.status != 'approved':
+        return jsonify(msg='Cannot comment on unapproved route'), 403
 
     data = request.get_json()
     content = data.get('content', '').strip()

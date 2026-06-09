@@ -1,8 +1,16 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, Spot
+from models import db, Spot, User
 
 spots_bp = Blueprint('spots', __name__)
+
+
+def admin_required():
+    user_id = int(get_jwt_identity())
+    user = User.query.get(user_id)
+    if not user or user.role != 'admin':
+        return None
+    return user
 
 
 @spots_bp.route('/spots', methods=['GET'])
@@ -34,6 +42,8 @@ def get_spot(spot_id):
 @spots_bp.route('/spots', methods=['POST'])
 @jwt_required()
 def create_spot():
+    if not admin_required():
+        return jsonify(msg='Admin access required'), 403
     data = request.get_json()
     spot = Spot(
         name=data.get('name', ''),
@@ -53,6 +63,8 @@ def create_spot():
 @spots_bp.route('/spots/<int:spot_id>', methods=['PUT'])
 @jwt_required()
 def update_spot(spot_id):
+    if not admin_required():
+        return jsonify(msg='Admin access required'), 403
     spot = Spot.query.get(spot_id)
     if not spot:
         return jsonify(msg='Spot not found'), 404
@@ -69,6 +81,8 @@ def update_spot(spot_id):
 @spots_bp.route('/spots/<int:spot_id>', methods=['DELETE'])
 @jwt_required()
 def delete_spot(spot_id):
+    if not admin_required():
+        return jsonify(msg='Admin access required'), 403
     spot = Spot.query.get(spot_id)
     if not spot:
         return jsonify(msg='Spot not found'), 404
